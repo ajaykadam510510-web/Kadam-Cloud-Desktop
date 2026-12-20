@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react';
+﻿import { FormEvent, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Eye, EyeOff, Lock, Mail, User } from 'lucide-react';
 import { cloudClient } from '../lib/cloudClient';
 import {
@@ -29,7 +29,7 @@ export function AuthScreen({ onAuthenticated, publicConfig }: AuthScreenProps) {
     e.preventDefault();
     if (!isConfigured) {
       setError(
-        `Supabase environment variables are missing (${publicConfig.missingVars.join(', ')}). Configure them in Settings → Secrets and reload.`
+        `Supabase environment variables are missing (${publicConfig.missingVars.join(', ')}). Configure them in Settings â†’ Secrets and reload.`
       );
       return;
     }
@@ -74,9 +74,7 @@ export function AuthScreen({ onAuthenticated, publicConfig }: AuthScreenProps) {
       <div className="w-full max-w-[420px] bg-[#1E1E1E] border border-[#2D2D2D] rounded-[8px] p-5 sm:p-7 shadow-2xl">
         {/* Brand Header */}
         <div className="flex items-center gap-3 mb-6">
-          <span className="w-8 h-8 rounded-full bg-[#D91B23] flex items-center justify-center text-white font-bold text-[16px] shrink-0">
-            K
-          </span>
+          <img src="/kadam-cloud-logo.png" alt="Kadam Cloud" className="w-8 h-8 rounded-[8px] object-cover shrink-0" />
           <div>
             <h1 className="text-[18px] font-bold text-white leading-tight">Kadam Cloud</h1>
             <p className="text-[12.5px] text-[#9A9A9A]">
@@ -292,10 +290,11 @@ export function AuthScreen({ onAuthenticated, publicConfig }: AuthScreenProps) {
 
         <p className="mt-5 text-[12px] text-[#7A7A7A] text-center">
           {isConfigured
-            ? `Supabase Auth (${publicConfig.projectRef || 'connected'}) · Bucket: ${publicConfig.storageBucket}`
+            ? `Supabase Auth (${publicConfig.projectRef || 'connected'}) Â· Bucket: ${publicConfig.storageBucket}`
             : 'Waiting for Supabase URL & Anon/Publishable key'}
         </p>
       </div>
     </div>
   );
 }
+

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+﻿import { useEffect, useMemo, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -290,9 +290,7 @@ export function Sidebar({
               title="Kadam Cloud"
               className="flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D91B23] rounded-full"
             >
-              <span className="w-7 h-7 rounded-full bg-[#D91B23] flex items-center justify-center text-white font-bold text-[15px] shrink-0">
-                K
-              </span>
+              <img src="/kadam-cloud-logo.png" alt="Kadam Cloud" className="w-7 h-7 rounded-[7px] object-cover shrink-0" />
             </button>
             <button
               type="button"
@@ -311,9 +309,7 @@ export function Sidebar({
               onClick={() => handleSelect('drive')}
               className="flex items-center gap-2.5 min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D91B23] rounded"
             >
-              <span className="w-7 h-7 rounded-full bg-[#D91B23] flex items-center justify-center text-white font-bold text-[15px] shrink-0">
-                K
-              </span>
+              <img src="/kadam-cloud-logo.png" alt="Kadam Cloud" className="w-7 h-7 rounded-[7px] object-cover shrink-0" />
               <span className="text-[16px] font-bold text-white tracking-tight whitespace-nowrap truncate">
                 Kadam Cloud
               </span>
@@ -546,7 +542,7 @@ export function Sidebar({
 
   return (
     <>
-      {/* Desktop persistent sidebar — Untouched */}
+      {/* Desktop persistent sidebar â€” Untouched */}
       {!hideDesktop && (
         <div className="hidden md:flex h-full shrink-0">{sidebarContent(false)}</div>
       )}
@@ -566,9 +562,7 @@ export function Sidebar({
               onClick={() => handleSelect('drive')}
               className="flex items-center gap-2.5 text-left"
             >
-              <span className="w-7 h-7 rounded-full bg-[#D91B23] flex items-center justify-center text-white font-bold text-[14px] shrink-0">
-                K
-              </span>
+              <img src="/kadam-cloud-logo.png" alt="Kadam Cloud" className="w-7 h-7 rounded-[7px] object-cover shrink-0" />
               <span className="text-[16px] font-bold text-white tracking-tight">Kadam Cloud</span>
             </button>
             <button
@@ -718,3 +712,4 @@ export function Sidebar({
     </>
   );
 }
+

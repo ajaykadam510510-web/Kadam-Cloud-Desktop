@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+﻿import { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Copy,
@@ -95,9 +95,7 @@ export function DesktopTitleBar({ onOpenUpdates }: DesktopTitleBarProps) {
     <div className="h-[34px] w-full bg-[#101010] border-b border-[#242424] flex items-center justify-between select-none shrink-0 z-50 desktop-drag">
       {/* Left Brand + Version */}
       <div className="flex items-center gap-2.5 px-3 min-w-0">
-        <span className="w-[18px] h-[18px] rounded-[4px] bg-[#D91B23] flex items-center justify-center text-white font-bold text-[11px] shrink-0">
-          K
-        </span>
+        <img src="/kadam-cloud-logo.png" alt="Kadam Cloud" className="w-[18px] h-[18px] rounded-[4px] object-cover shrink-0" />
         <span className="text-[12.5px] font-semibold text-[#F0F0F0] tracking-tight truncate">
           Kadam Cloud
         </span>
@@ -210,3 +208,4 @@ export function DesktopTitleBar({ onOpenUpdates }: DesktopTitleBarProps) {
     </div>
   );
 }
+
