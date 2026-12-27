@@ -20,7 +20,10 @@ import { FileTypeIcon } from './FileIcon';
 
 export interface TransferQueueItem {
   id: string;
-  file: File;
+  file?: File;
+  mimeType?: string;
+  direction?: 'upload' | 'download';
+  savedPath?: string;
   folderId: string | null;
   name: string;
   sizeBytes: number;
@@ -164,12 +167,14 @@ export function TransfersPanel({
   const visibleTotal = visibleUploads.length + visibleRemoteJobs.length;
 
   const renderItemRow = (item: TransferQueueItem) => {
-    const category = detectFileCategory(item.file.type || '', item.name);
+    const isDownload = item.direction === 'download';
+    const DirectionIcon = isDownload ? ArrowDown : ArrowUp;
+    const category = detectFileCategory(item.file?.type || item.mimeType || '', item.name);
     return (
       <div key={item.id} className="px-4 py-2.5 border-b border-[#282828] space-y-1.5">
         <div className="flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2 min-w-0 flex-1">
-            <ArrowUp
+            <DirectionIcon
               size={14}
               className={
                 item.status === 'error'
@@ -196,8 +201,8 @@ export function TransfersPanel({
               <button
                 type="button"
                 onClick={() => onRetryItem(item.id)}
-                title="Retry upload"
-                aria-label={`Retry uploading ${item.name}`}
+                title={isDownload ? "Retry download" : "Retry upload"}
+                aria-label={`Retry ${isDownload ? "downloading" : "uploading"} ${item.name}`}
                 className="p-0.5 rounded text-[#F87171] hover:text-white hover:bg-[#323232]"
               >
                 <RefreshCw size={13} />
