@@ -6,6 +6,7 @@ import { createServer as createViteServer } from 'vite';
 import { validateAvatarObjectPath } from './src/lib/avatarPath.ts';
 import { resolveShareLinkFromClient } from './src/lib/shareResolution.ts';
 import { executeAccountDeletion } from './src/lib/accountDeletion.ts';
+import { RemoteImportWorker } from './src/lib/remoteImportWorker.ts';
 import {
   PersistentDevicePairingService,
   SupabasePairingBackend,
@@ -317,6 +318,40 @@ const shareSecretLimiter = createRateLimiter({
 });
 
 const avatarUploadJsonParser = express.json({ limit: '9mb' });
+const remoteImportInspectLimiter = createRateLimiter({
+  windowMs: 5 * 60 * 1000,
+  maxRequests: 30,
+  keyPrefix: 'remote-import-inspect',
+  store: rateLimitStore,
+  keyGenerator: (req) => (req as AuthedRequest).authUser?.id || extractClientIp(req),
+});
+
+const remoteImportCreateLimiter = createRateLimiter({
+  windowMs: 10 * 60 * 1000,
+  maxRequests: 20,
+  keyPrefix: 'remote-import-create',
+  store: rateLimitStore,
+  keyGenerator: (req) => (req as AuthedRequest).authUser?.id || extractClientIp(req),
+});
+
+const remoteImportControlLimiter = createRateLimiter({
+  windowMs: 5 * 60 * 1000,
+  maxRequests: 180,
+  keyPrefix: 'remote-import-control',
+  store: rateLimitStore,
+  keyGenerator: (req) => (req as AuthedRequest).authUser?.id || extractClientIp(req),
+});
+
+const envRemoteMaxBytes = Number(process.env.REMOTE_IMPORT_MAX_BYTES || '');
+const remoteImportWorker = new RemoteImportWorker({
+  supabaseAdmin,
+  supabaseUrl: SUPABASE_URL,
+  serviceRoleKey: SUPABASE_SERVICE_ROLE_KEY,
+  storageBucket: STORAGE_BUCKET,
+  maxFileSizeBytes:
+    Number.isFinite(envRemoteMaxBytes) && envRemoteMaxBytes > 0 ? envRemoteMaxBytes : undefined,
+});
+
 const strictSmallJsonParser = express.json({ limit: '32kb' });
 
 async function startServer() {
@@ -979,6 +1014,202 @@ async function startServer() {
     }
   );
 
+  app.post(
+    '/api/remote-import/inspect',
+    requireSupabaseAuth,
+    remoteImportInspectLimiter,
+    async (req: AuthedRequest, res) => {
+      try {
+        const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+          url?: unknown;
+        };
+        const result = await remoteImportWorker.inspectUrl(body.url);
+        if (!result.ok) {
+          return res.status(result.status).json({ valid: false, error: result.error });
+        }
+        return res.json({
+          valid: true,
+          finalUrl: result.data.finalUrl,
+          fileName: result.data.fileName,
+          mimeType: result.data.mimeType,
+          sizeBytes: result.data.sizeBytes,
+          supportsRange: result.data.supportsRange,
+        });
+      } catch (err) {
+        return res.status(500).json({
+          valid: false,
+          error: sanitizeSupabaseError(err, 'Unable to inspect download URL.'),
+        });
+      }
+    }
+  );
+
+  app.post(
+    '/api/remote-import/jobs',
+    requireSupabaseAuth,
+    remoteImportCreateLimiter,
+    async (req: AuthedRequest, res) => {
+      try {
+        const uid = req.authUser?.id || '';
+        const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+          url?: unknown;
+          folderId?: unknown;
+          fileName?: unknown;
+        };
+        const result = await remoteImportWorker.createJob({
+          userId: uid,
+          sourceUrl: body.url,
+          folderId: body.folderId,
+          fileName: body.fileName,
+        });
+        if (!result.ok) {
+          return res.status(result.status).json({ error: result.error });
+        }
+        return res.status(201).json({ job: result.job });
+      } catch (err) {
+        return res.status(500).json({
+          error: sanitizeSupabaseError(err, 'Unable to start remote import.'),
+        });
+      }
+    }
+  );
+
+  app.get(
+    '/api/remote-import/jobs',
+    requireSupabaseAuth,
+    remoteImportControlLimiter,
+    async (req: AuthedRequest, res) => {
+      try {
+        const uid = req.authUser?.id || '';
+        const result = await remoteImportWorker.listJobs(uid);
+        if (!result.ok) {
+          return res.status(result.status).json({ error: result.error });
+        }
+        return res.json({ jobs: result.jobs });
+      } catch (err) {
+        return res.status(500).json({
+          error: sanitizeSupabaseError(err, 'Unable to list remote import jobs.'),
+        });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/remote-import/jobs/:id',
+    requireSupabaseAuth,
+    remoteImportControlLimiter,
+    async (req: AuthedRequest, res) => {
+      try {
+        const uid = req.authUser?.id || '';
+        const result = await remoteImportWorker.deleteFailedJob(uid, String(req.params.id || '').trim());
+        if (!result.ok) return res.status(result.status).json({ error: result.error });
+        return res.json({ success: true });
+      } catch (err) {
+        return res.status(500).json({ error: sanitizeSupabaseError(err, 'Unable to remove import.') });
+      }
+    }
+  );
+
+  app.get(
+    '/api/remote-import/jobs/:id',
+    requireSupabaseAuth,
+    remoteImportControlLimiter,
+    async (req: AuthedRequest, res) => {
+      try {
+        const uid = req.authUser?.id || '';
+        const result = await remoteImportWorker.getJob(uid, String(req.params.id || '').trim());
+        if (!result.ok) {
+          return res.status(result.status).json({ error: result.error });
+        }
+        return res.json({ job: result.job });
+      } catch (err) {
+        return res.status(500).json({
+          error: sanitizeSupabaseError(err, 'Unable to fetch remote import job.'),
+        });
+      }
+    }
+  );
+
+  app.post(
+    '/api/remote-import/jobs/:id/pause',
+    requireSupabaseAuth,
+    remoteImportControlLimiter,
+    async (req: AuthedRequest, res) => {
+      try {
+        const uid = req.authUser?.id || '';
+        const result = await remoteImportWorker.pauseJob(uid, String(req.params.id || '').trim());
+        if (!result.ok) {
+          return res.status(result.status).json({ error: result.error });
+        }
+        return res.json({ job: result.job });
+      } catch (err) {
+        return res.status(500).json({
+          error: sanitizeSupabaseError(err, 'Unable to pause import job.'),
+        });
+      }
+    }
+  );
+
+  app.post(
+    '/api/remote-import/jobs/:id/resume',
+    requireSupabaseAuth,
+    remoteImportControlLimiter,
+    async (req: AuthedRequest, res) => {
+      try {
+        const uid = req.authUser?.id || '';
+        const result = await remoteImportWorker.resumeJob(uid, String(req.params.id || '').trim());
+        if (!result.ok) {
+          return res.status(result.status).json({ error: result.error });
+        }
+        return res.json({ job: result.job });
+      } catch (err) {
+        return res.status(500).json({
+          error: sanitizeSupabaseError(err, 'Unable to resume import job.'),
+        });
+      }
+    }
+  );
+
+  app.post(
+    '/api/remote-import/jobs/:id/cancel',
+    requireSupabaseAuth,
+    remoteImportControlLimiter,
+    async (req: AuthedRequest, res) => {
+      try {
+        const uid = req.authUser?.id || '';
+        const result = await remoteImportWorker.cancelJob(uid, String(req.params.id || '').trim());
+        if (!result.ok) {
+          return res.status(result.status).json({ error: result.error });
+        }
+        return res.json({ job: result.job });
+      } catch (err) {
+        return res.status(500).json({
+          error: sanitizeSupabaseError(err, 'Unable to cancel import job.'),
+        });
+      }
+    }
+  );
+
+  app.post(
+    '/api/remote-import/jobs/:id/retry',
+    requireSupabaseAuth,
+    remoteImportControlLimiter,
+    async (req: AuthedRequest, res) => {
+      try {
+        const uid = req.authUser?.id || '';
+        const result = await remoteImportWorker.retryJob(uid, String(req.params.id || '').trim());
+        if (!result.ok) {
+          return res.status(result.status).json({ error: result.error });
+        }
+        return res.json({ job: result.job });
+      } catch (err) {
+        return res.status(500).json({
+          error: sanitizeSupabaseError(err, 'Unable to retry import job.'),
+        });
+      }
+    }
+  );
+
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -992,6 +1223,8 @@ async function startServer() {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
+
+  await remoteImportWorker.recoverInterruptedJobs();
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(
