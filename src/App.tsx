@@ -8,6 +8,8 @@ import {
   NotificationItem,
   Playlist,
   PublicConfig,
+  RemoteImportInspectData,
+  RemoteImportJob,
   SharedLink,
   UserProfile,
   ViewMode,
@@ -38,6 +40,7 @@ import {
 import { setAppDateFormatMode, setAppLanguageMode } from './lib/format';
 import { LanguageModal } from './components/LanguageModal';
 import { TransfersPanel, TransferQueueItem } from './components/TransfersPanel';
+import { RemoteImportModal } from './components/RemoteImportModal';
 import {
   shouldSkipDropDestinationPrompt,
   UploadDestinationModal,
@@ -149,6 +152,11 @@ export default function App() {
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [uploadQueue, setUploadQueue] = useState<TransferQueueItem[]>([]);
   const [uploadPanelMinimized, setUploadPanelMinimized] = useState(false);
+  const [remoteImportOpen, setRemoteImportOpen] = useState(false);
+  const [remoteJobs, setRemoteJobs] = useState<RemoteImportJob[]>([]);
+  const [hiddenRemoteIds, setHiddenRemoteIds] = useState<Set<string>>(new Set());
+  const completedRemoteIdsRef = useRef(new Set<string>());
+  const remoteInitializedRef = useRef(false);
   const [transfersExpandedModal, setTransfersExpandedModal] = useState(false);
   const [pendingDropPrompt, setPendingDropPrompt] = useState<{
     files: File[];
@@ -369,7 +377,208 @@ export default function App() {
     setShares([]);
     setAlbums([]);
     setPlaylists([]);
+    setRemoteJobs([]);
+    setRemoteImportOpen(false);
+    setHiddenRemoteIds(new Set());
+    completedRemoteIdsRef.current.clear();
+    remoteInitializedRef.current = false;
   };
+
+  const remoteImportRequest = useCallback(
+    async <T,>(path: string, init?: RequestInit): Promise<T> => {
+      const token = await cloudClient.getAccessToken();
+      if (!token) {
+        throw new Error('Your session has expired. Please sign in again.');
+      }
+      const headers: Record<string, string> = {
+        Authorization: `Bearer ${token}`,
+      };
+      if (init?.body) {
+        headers['Content-Type'] = 'application/json';
+      }
+      const response = await fetch(path, {
+        ...init,
+        headers: {
+          ...headers,
+          ...((init?.headers as Record<string, string> | undefined) || {}),
+        },
+      });
+      const payload = (await response.json().catch(() => ({}))) as { error?: string } & T;
+      if (!response.ok) {
+        throw new Error(payload?.error || 'Remote import request failed.');
+      }
+      return payload as T;
+    },
+    []
+  );
+
+  const fetchRemoteJobs = useCallback(
+    async (userId: string) => {
+      try {
+        const data = await remoteImportRequest<{ jobs: RemoteImportJob[] }>(
+          '/api/remote-import/jobs'
+        );
+        const nextJobs = Array.isArray(data.jobs) ? data.jobs : [];
+        let hasNewCompletion = false;
+        if (!remoteInitializedRef.current) {
+          for (const job of nextJobs) {
+            if (job.status === 'completed') {
+              completedRemoteIdsRef.current.add(job.id);
+            }
+          }
+          remoteInitializedRef.current = true;
+        } else {
+          for (const job of nextJobs) {
+            if (job.status === 'completed' && !completedRemoteIdsRef.current.has(job.id)) {
+              completedRemoteIdsRef.current.add(job.id);
+              hasNewCompletion = true;
+            }
+          }
+        }
+        setRemoteJobs(nextJobs);
+        if (hasNewCompletion) {
+          void loadWorkspace(userId);
+        }
+      } catch {
+        // Ignore transient background polling failures (e.g. migration not yet applied)
+      }
+    },
+    [remoteImportRequest, loadWorkspace]
+  );
+
+  useEffect(() => {
+    const uid = profile?.id;
+    if (!uid) return;
+    remoteInitializedRef.current = false;
+    completedRemoteIdsRef.current.clear();
+    setHiddenRemoteIds(new Set());
+    void fetchRemoteJobs(uid);
+  }, [profile?.id, fetchRemoteJobs]);
+
+  const hasActiveRemoteJob = useMemo(
+    () =>
+      remoteJobs.some(
+        (j) =>
+          j.status === 'waiting' ||
+          j.status === 'connecting' ||
+          j.status === 'downloading' ||
+          j.status === 'uploading'
+      ),
+    [remoteJobs]
+  );
+
+  useEffect(() => {
+    const uid = profile?.id;
+    if (!uid || !hasActiveRemoteJob) return;
+    const timer = window.setInterval(() => {
+      void fetchRemoteJobs(uid);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [profile?.id, hasActiveRemoteJob, fetchRemoteJobs]);
+
+  const visibleRemoteJobs = useMemo(
+    () => remoteJobs.filter((j) => !hiddenRemoteIds.has(j.id)),
+    [remoteJobs, hiddenRemoteIds]
+  );
+
+  const handleInspectRemoteUrl = useCallback(
+    async (url: string): Promise<RemoteImportInspectData> => {
+      return remoteImportRequest<RemoteImportInspectData>('/api/remote-import/inspect', {
+        method: 'POST',
+        body: JSON.stringify({ url }),
+      });
+    },
+    [remoteImportRequest]
+  );
+
+  const handleStartRemoteImport = useCallback(
+    async (params: { url: string; folderId: string | null; fileName?: string }) => {
+      const data = await remoteImportRequest<{ job: RemoteImportJob }>('/api/remote-import/jobs', {
+        method: 'POST',
+        body: JSON.stringify(params),
+      });
+      if (data.job) {
+        setHiddenRemoteIds((prev) => {
+          if (!prev.has(data.job.id)) return prev;
+          const next = new Set(prev);
+          next.delete(data.job.id);
+          return next;
+        });
+        setRemoteJobs((prev) => [data.job, ...prev.filter((j) => j.id !== data.job.id)]);
+        setUploadPanelMinimized(false);
+      }
+    },
+    [remoteImportRequest]
+  );
+
+  const handleDismissFailedRemoteJob = useCallback(async (jobId: string) => {
+    try {
+      await remoteImportRequest<{ success: boolean }>(
+        `/api/remote-import/jobs/${encodeURIComponent(jobId)}`,
+        { method: 'DELETE' }
+      );
+      setRemoteJobs((prev) => prev.filter((job) => job.id !== jobId));
+      setHiddenRemoteIds((prev) => {
+        const next = new Set(prev);
+        next.delete(jobId);
+        return next;
+      });
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : 'Unable to remove import.');
+    }
+  }, [remoteImportRequest]);
+
+  const handleClearFailedRemoteJobs = useCallback(async () => {
+    const failedJobs = remoteJobs.filter((job) => job.status === 'failed' || job.status === 'cancelled');
+    const results = await Promise.allSettled(
+      failedJobs.map((job) => remoteImportRequest<{ success: boolean }>(
+        `/api/remote-import/jobs/${encodeURIComponent(job.id)}`,
+        { method: 'DELETE' }
+      ))
+    );
+    const removedIds = new Set(
+      failedJobs.filter((_, index) => results[index].status === 'fulfilled').map((job) => job.id)
+    );
+    setRemoteJobs((prev) => prev.filter((job) => !removedIds.has(job.id)));
+    setHiddenRemoteIds((prev) => {
+      const next = new Set(prev);
+      for (const id of removedIds) next.delete(id);
+      return next;
+    });
+    if (results.some((result) => result.status === 'rejected')) {
+      setErrorBanner('Some failed or cancelled imports could not be removed. Please try again.');
+    }
+  }, [remoteJobs, remoteImportRequest]);
+
+  const handleRemoteJobAction = useCallback(
+    async (jobId: string, action: 'pause' | 'resume' | 'cancel' | 'retry') => {
+      try {
+        setErrorBanner(null);
+        const data = await remoteImportRequest<{ job: RemoteImportJob }>(
+          `/api/remote-import/jobs/${encodeURIComponent(jobId)}/${action}`,
+          { method: 'POST' }
+        );
+        if (data.job) {
+          if (action === 'retry') {
+            completedRemoteIdsRef.current.delete(data.job.id);
+          }
+          setHiddenRemoteIds((prev) => {
+            if (!prev.has(data.job.id)) return prev;
+            const next = new Set(prev);
+            next.delete(data.job.id);
+            return next;
+          });
+          setRemoteJobs((prev) => prev.map((j) => (j.id === data.job.id ? data.job : j)));
+          if (action === 'resume' || action === 'retry') {
+            setUploadPanelMinimized(false);
+          }
+        }
+      } catch (err) {
+        setErrorBanner(err instanceof Error ? err.message : `Unable to ${action} remote import.`);
+      }
+    },
+    [remoteImportRequest]
+  );
 
   const folderMap = useMemo(() => buildFolderMap(folders), [folders]);
 
@@ -1167,6 +1376,7 @@ export default function App() {
             onUploadFiles={handleUploadFiles}
             onDropFiles={handleDropFiles}
             onOpenNewFolder={() => setNewFolderOpen(true)}
+            onOpenRemoteImport={activePage === 'drive' ? () => setRemoteImportOpen(true) : undefined}
             onToggleFolderFavorite={handleToggleFolderFavorite}
             onToggleFileFavorite={handleToggleFileFavorite}
             onRenameFolder={(folder) =>
@@ -1557,16 +1767,68 @@ export default function App() {
       {/* Transfers Drawer & Expanded Transfers Modal */}
       <TransfersPanel
         queue={uploadQueue}
+        remoteJobs={visibleRemoteJobs}
         minimized={uploadPanelMinimized}
         expandedModal={transfersExpandedModal}
         onToggleMinimized={() => setUploadPanelMinimized((m) => !m)}
         onSetExpandedModal={setTransfersExpandedModal}
         onRetryItem={(id) => void handleRetryUploadItem(id)}
         onCancelAll={handleCancelAllUploads}
+        onPauseRemoteJob={(id) => void handleRemoteJobAction(id, 'pause')}
+        onResumeRemoteJob={(id) => void handleRemoteJobAction(id, 'resume')}
+        onCancelRemoteJob={(id) => void handleRemoteJobAction(id, 'cancel')}
+        onRetryRemoteJob={(id) => void handleRemoteJobAction(id, 'retry')}
+        onDismissRemoteJob={handleDismissFailedRemoteJob}
+        onClearFailedRemoteJobs={handleClearFailedRemoteJobs}
         onCloseDrawer={() => {
           setTransfersExpandedModal(false);
           setUploadQueue([]);
+          setHiddenRemoteIds((prev) => {
+            const next = new Set(prev);
+            for (const job of remoteJobs) {
+              if (
+                job.status === 'completed' ||
+                job.status === 'failed' ||
+                job.status === 'cancelled'
+              ) {
+                next.add(job.id);
+              }
+            }
+            return next;
+          });
         }}
+      />
+
+      <RemoteImportModal
+        open={remoteImportOpen}
+        folders={folders}
+        initialFolderId={currentFolderId}
+        remainingQuotaBytes={Math.max(0, storageLimitBytes - usedBytes)}
+        storageLimitBytes={storageLimitBytes}
+        onClose={() => setRemoteImportOpen(false)}
+        onCreateFolder={async (name, parentId) => {
+          const created = await cloudClient.createFolder(profile.id, name, parentId);
+          await loadWorkspace(profile.id);
+          return created;
+        }}
+        onInspectUrl={handleInspectRemoteUrl}
+        onStartImport={handleStartRemoteImport}
+      />
+
+      <RemoteImportModal
+        open={remoteImportOpen}
+        folders={folders}
+        initialFolderId={currentFolderId}
+        remainingQuotaBytes={Math.max(0, storageLimitBytes - usedBytes)}
+        storageLimitBytes={storageLimitBytes}
+        onClose={() => setRemoteImportOpen(false)}
+        onCreateFolder={async (name, parentId) => {
+          const created = await cloudClient.createFolder(profile.id, name, parentId);
+          await loadWorkspace(profile.id);
+          return created;
+        }}
+        onInspectUrl={handleInspectRemoteUrl}
+        onStartImport={handleStartRemoteImport}
       />
 
       <UploadDestinationModal
