@@ -840,7 +840,6 @@
   background-color: #e8e8eb !important;
 }
 
-
-/* Electron window dragging is preserved from the desktop shell. */
+/* Electron window drag regions */
 .desktop-drag { -webkit-app-region: drag; }
 .desktop-no-drag { -webkit-app-region: no-drag; }
