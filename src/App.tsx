@@ -590,7 +590,9 @@ export default function App() {
     [files, folderMap]
   );
 
-  const trashedCount = useMemo(
+    const storageLimitBytes = profile?.storageLimitBytes || 20 * 1024 * 1024 * 1024;
+
+const trashedCount = useMemo(
     () =>
       folders.filter((f) => isDirectlyTrashedFolder(f)).length +
       files.filter((f) => isFileTrashed(f)).length,
@@ -1797,22 +1799,6 @@ export default function App() {
             return next;
           });
         }}
-      />
-
-      <RemoteImportModal
-        open={remoteImportOpen}
-        folders={folders}
-        initialFolderId={currentFolderId}
-        remainingQuotaBytes={Math.max(0, storageLimitBytes - usedBytes)}
-        storageLimitBytes={storageLimitBytes}
-        onClose={() => setRemoteImportOpen(false)}
-        onCreateFolder={async (name, parentId) => {
-          const created = await cloudClient.createFolder(profile.id, name, parentId);
-          await loadWorkspace(profile.id);
-          return created;
-        }}
-        onInspectUrl={handleInspectRemoteUrl}
-        onStartImport={handleStartRemoteImport}
       />
 
       <RemoteImportModal
