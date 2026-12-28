@@ -1766,7 +1766,6 @@ const trashedCount = useMemo(
         }}
       />
 
-
       <UploadDestinationModal
         open={Boolean(pendingDropPrompt)}
         files={pendingDropPrompt?.files || []}
