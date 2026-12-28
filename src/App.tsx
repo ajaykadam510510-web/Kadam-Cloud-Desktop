@@ -8,7 +8,6 @@ import {
   NotificationItem,
   Playlist,
   PublicConfig,
-  RemoteImportInspectData,
   RemoteImportJob,
   SharedLink,
   UserProfile,
@@ -40,7 +39,6 @@ import {
 import { setAppDateFormatMode, setAppLanguageMode } from './lib/format';
 import { LanguageModal } from './components/LanguageModal';
 import { TransfersPanel, TransferQueueItem } from './components/TransfersPanel';
-import { RemoteImportModal } from './components/RemoteImportModal';
 import {
   shouldSkipDropDestinationPrompt,
   UploadDestinationModal,
@@ -152,7 +150,6 @@ export default function App() {
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [uploadQueue, setUploadQueue] = useState<TransferQueueItem[]>([]);
   const [uploadPanelMinimized, setUploadPanelMinimized] = useState(false);
-  const [remoteImportOpen, setRemoteImportOpen] = useState(false);
   const [remoteJobs, setRemoteJobs] = useState<RemoteImportJob[]>([]);
   const [hiddenRemoteIds, setHiddenRemoteIds] = useState<Set<string>>(new Set());
   const completedRemoteIdsRef = useRef(new Set<string>());
@@ -378,7 +375,6 @@ export default function App() {
     setAlbums([]);
     setPlaylists([]);
     setRemoteJobs([]);
-    setRemoteImportOpen(false);
     setHiddenRemoteIds(new Set());
     completedRemoteIdsRef.current.clear();
     remoteInitializedRef.current = false;
@@ -479,36 +475,6 @@ export default function App() {
   const visibleRemoteJobs = useMemo(
     () => remoteJobs.filter((j) => !hiddenRemoteIds.has(j.id)),
     [remoteJobs, hiddenRemoteIds]
-  );
-
-  const handleInspectRemoteUrl = useCallback(
-    async (url: string): Promise<RemoteImportInspectData> => {
-      return remoteImportRequest<RemoteImportInspectData>('/api/remote-import/inspect', {
-        method: 'POST',
-        body: JSON.stringify({ url }),
-      });
-    },
-    [remoteImportRequest]
-  );
-
-  const handleStartRemoteImport = useCallback(
-    async (params: { url: string; folderId: string | null; fileName?: string }) => {
-      const data = await remoteImportRequest<{ job: RemoteImportJob }>('/api/remote-import/jobs', {
-        method: 'POST',
-        body: JSON.stringify(params),
-      });
-      if (data.job) {
-        setHiddenRemoteIds((prev) => {
-          if (!prev.has(data.job.id)) return prev;
-          const next = new Set(prev);
-          next.delete(data.job.id);
-          return next;
-        });
-        setRemoteJobs((prev) => [data.job, ...prev.filter((j) => j.id !== data.job.id)]);
-        setUploadPanelMinimized(false);
-      }
-    },
-    [remoteImportRequest]
   );
 
   const handleDismissFailedRemoteJob = useCallback(async (jobId: string) => {
@@ -1378,7 +1344,6 @@ const trashedCount = useMemo(
             onUploadFiles={handleUploadFiles}
             onDropFiles={handleDropFiles}
             onOpenNewFolder={() => setNewFolderOpen(true)}
-            onOpenRemoteImport={activePage === 'drive' ? () => setRemoteImportOpen(true) : undefined}
             onToggleFolderFavorite={handleToggleFolderFavorite}
             onToggleFileFavorite={handleToggleFileFavorite}
             onRenameFolder={(folder) =>
@@ -1799,22 +1764,6 @@ const trashedCount = useMemo(
             return next;
           });
         }}
-      />
-
-      <RemoteImportModal
-        open={remoteImportOpen}
-        folders={folders}
-        initialFolderId={currentFolderId}
-        remainingQuotaBytes={Math.max(0, storageLimitBytes - usedBytes)}
-        storageLimitBytes={storageLimitBytes}
-        onClose={() => setRemoteImportOpen(false)}
-        onCreateFolder={async (name, parentId) => {
-          const created = await cloudClient.createFolder(profile.id, name, parentId);
-          await loadWorkspace(profile.id);
-          return created;
-        }}
-        onInspectUrl={handleInspectRemoteUrl}
-        onStartImport={handleStartRemoteImport}
       />
 
       <UploadDestinationModal

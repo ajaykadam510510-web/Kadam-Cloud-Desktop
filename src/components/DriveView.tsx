@@ -9,7 +9,6 @@ import {
   ChevronsDown,
   ChevronsUp,
   CircleArrowDown,
-  CloudDownload,
   Columns3,
   Copy,
   Download,
@@ -120,7 +119,6 @@ interface DriveViewProps {
   onUploadFiles: (files: File[]) => void;
   onDropFiles?: (files: File[], targetFolderId: string | null) => void;
   onOpenNewFolder: () => void;
-  onOpenRemoteImport?: () => void;
   onToggleFolderFavorite: (folder: CloudFolder) => void;
   onToggleFileFavorite: (file: CloudFile) => void;
   onRenameFolder: (folder: CloudFolder) => void;
@@ -332,7 +330,6 @@ export function DriveView({
   onUploadFiles,
   onDropFiles,
   onOpenNewFolder,
-  onOpenRemoteImport,
   onToggleFolderFavorite,
   onToggleFileFavorite,
   onRenameFolder,
@@ -1319,17 +1316,6 @@ export function DriveView({
                       <FolderPlus size={16} />
                       <span>New folder</span>
                     </button>
-
-          {onOpenRemoteImport && (
-            <button
-              type="button"
-              onClick={onOpenRemoteImport}
-              className="h-[36px] px-4 rounded-[4px] border border-[#3A3A3A] hover:bg-[#262626] text-white font-medium text-[13.5px] inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
-            >
-              <CloudDownload size={16} strokeWidth={2} />
-              <span>Remote Import</span>
-            </button>
-          )}
                   </div>
                 )}
               </div>
