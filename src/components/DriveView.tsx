@@ -1316,8 +1316,6 @@ export function DriveView({
                       <FolderPlus size={16} />
                       <span>New folder</span>
                     </button>
-
-
                   </div>
                 )}
               </div>
