@@ -103,6 +103,32 @@ export default function App() {
   });
   const [profile, setProfile] = useState<UserProfile | null>(null);
 
+  // Apply the saved appearance preference to the whole desktop application.
+  useEffect(() => {
+    const applyTheme = () => {
+      const appearance = profile?.preferences?.appearance ?? 'system';
+      const resolvedTheme =
+        appearance === 'system'
+          ? window.matchMedia('(prefers-color-scheme: light)').matches
+            ? 'light'
+            : 'dark'
+          : appearance;
+
+      document.documentElement.dataset.theme = resolvedTheme;
+      document.documentElement.style.colorScheme = resolvedTheme;
+    };
+
+    applyTheme();
+
+    const mediaQuery = window.matchMedia('(prefers-color-scheme: light)');
+    if ((profile?.preferences?.appearance ?? 'system') !== 'system') {
+      return;
+    }
+
+    mediaQuery.addEventListener('change', applyTheme);
+    return () => mediaQuery.removeEventListener('change', applyTheme);
+  }, [profile?.preferences?.appearance]);
+
   const [activePage, setActivePage] = useState<AppPage>('drive');
   const [mediaTab, setMediaTab] = useState<'timeline' | 'albums' | 'playlists'>('timeline');
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('account');
