@@ -14,6 +14,7 @@ import {
   ViewMode,
 } from './types/cloud';
 import { cloudClient } from './lib/cloudClient';
+import { applyAppearance } from './lib/appearance';
 import { isPrivatePreviewOrigin } from './lib/shareUrl';
 import { AuthScreen } from './components/AuthScreen';
 import { PublicShareView } from './components/PublicShareView';
@@ -103,30 +104,8 @@ export default function App() {
   });
   const [profile, setProfile] = useState<UserProfile | null>(null);
 
-  // Apply the saved appearance preference to the whole desktop application.
   useEffect(() => {
-    const applyTheme = () => {
-      const appearance = profile?.preferences?.appearance ?? 'system';
-      const resolvedTheme =
-        appearance === 'system'
-          ? window.matchMedia('(prefers-color-scheme: light)').matches
-            ? 'light'
-            : 'dark'
-          : appearance;
-
-      document.documentElement.dataset.theme = resolvedTheme;
-      document.documentElement.style.colorScheme = resolvedTheme;
-    };
-
-    applyTheme();
-
-    const mediaQuery = window.matchMedia('(prefers-color-scheme: light)');
-    if ((profile?.preferences?.appearance ?? 'system') !== 'system') {
-      return;
-    }
-
-    mediaQuery.addEventListener('change', applyTheme);
-    return () => mediaQuery.removeEventListener('change', applyTheme);
+    return applyAppearance(profile?.preferences?.appearance ?? 'system');
   }, [profile?.preferences?.appearance]);
 
   const [activePage, setActivePage] = useState<AppPage>('drive');
